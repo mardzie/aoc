@@ -59,8 +59,7 @@ impl Robot {
 
 impl Run for Robot {
     fn run(&mut self) {
-        while !self.program.is_empty() {
-            let instruction = self.program.pop_front().expect("Must be `Some`");
+        while let Some(instruction) = self.program.pop_front() {
             self.inner.execute(instruction);
         }
     }
