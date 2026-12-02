@@ -15,7 +15,11 @@
 //!
 //! The robot now should reorder the programs instructions to travel the furthest distance.
 
-use std::{collections::HashMap, fs, path::Path};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    fs,
+    path::Path,
+};
 
 type Waypoint = Color;
 type Instruction = Color;
@@ -54,8 +58,8 @@ impl Robot {
     }
 
     pub fn run(&mut self) {
-        for instruction in self.program.iter() {
-            self.inner.execute(*instruction);
+        for &instruction in &self.program {
+            self.inner.execute(instruction);
         }
     }
 }
@@ -91,23 +95,19 @@ impl ReorderRobot {
     }
 
     fn take_next(&mut self) -> Option<Instruction> {
-        let mut instruction = self.inner.current_waypoint();
-        let beginning = self.inner.current_waypoint();
-        loop {
-            if let Some(count) = self.program.get_mut(&instruction) {
-                *count -= 1;
-                if *count == 0 {
-                    self.program.remove(&instruction);
-                }
-                return Some(instruction);
-            }
+        let start = self.inner.current_waypoint();
+        let next = (1..=Instruction::COUNT as isize)
+            .rev()
+            .map(|d| start.step(d))
+            .find(|c| self.program.contains_key(c))?;
 
-            instruction = instruction.previous();
-
-            if instruction == beginning {
-                return None;
+        if let Entry::Occupied(mut e) = self.program.entry(next) {
+            *e.get_mut() -= 1;
+            if *e.get() == 0 {
+                e.remove();
             }
         }
+        Some(next)
     }
 }
 
