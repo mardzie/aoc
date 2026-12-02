@@ -10,61 +10,156 @@
 //! The robot has a program (puzzle input) which tells the robot the color of the waypoint it should go next.
 //! The robot can only move forward on the waypoint array.
 //! The robot counts how many waypoints it moved over (distance).
+//!
+//! --- Part 2 ---
+//!
+//! The robot now should reorder the programs instructions to travel the furthest distance.
 
-use std::{collections::VecDeque, fs, path::Path};
+use std::{
+    collections::{HashMap, VecDeque},
+    fs,
+    path::Path,
+};
+
+type Waypoint = Color;
+type Instruction = Color;
 
 fn main() {
     let program = get_program("input");
-    let mut robot = Robot::new(program);
+    let mut robot = Robot::new(program.clone());
     robot.run();
-
     println!("Robot distance traveled: {}", robot.distance_traveled());
+
+    let mut reorder_robot = ReorderRobot::new(program);
+    reorder_robot.run();
+    println!(
+        "Reorder robot distance traveled: {}",
+        reorder_robot.distance_traveled()
+    )
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Robot {
-    program: VecDeque<Color>,
-    current_waypoint: Color,
-    distance_traveled: usize,
+    program: VecDeque<Instruction>,
+    inner: RobotInner,
 }
 
 impl Robot {
-    pub fn new(program: VecDeque<Color>) -> Self {
+    pub fn new(program: VecDeque<Instruction>) -> Self {
         Self {
             program,
-            current_waypoint: Color::default(),
-            distance_traveled: 0,
+            inner: RobotInner::default(),
         }
     }
 
-    pub fn run(&mut self) {
+    pub const fn distance_traveled(&self) -> usize {
+        self.inner.distance_traveled()
+    }
+}
+
+impl Run for Robot {
+    fn run(&mut self) {
         while !self.program.is_empty() {
             let instruction = self.program.pop_front().expect("Must be `Some`");
-            loop {
-                self.current_waypoint = self.current_waypoint.next();
-                self.distance_traveled += 1;
+            self.inner.execute(instruction);
+        }
+    }
+}
 
-                if self.current_waypoint == instruction {
-                    break;
-                }
-            }
+#[derive(Debug)]
+struct ReorderRobot {
+    program: HashMap<Instruction, usize>,
+    inner: RobotInner,
+}
+
+impl ReorderRobot {
+    pub fn new(program: VecDeque<Instruction>) -> Self {
+        let mut hash_map = HashMap::with_capacity(Instruction::COUNT);
+        for instruction in program.into_iter() {
+            *hash_map.entry(instruction).or_insert(0) += 1;
+        }
+
+        Self {
+            program: hash_map,
+            inner: RobotInner::default(),
         }
     }
 
     pub fn distance_traveled(&self) -> usize {
+        self.inner.distance_traveled()
+    }
+
+    fn max_distance(&mut self) -> Option<Instruction> {
+        let mut instruction = self.inner.current_waypoint();
+        let beginning = self.inner.current_waypoint();
+        loop {
+            if let Some(count) = self.program.get_mut(&instruction)
+                && *count > 0
+            {
+                *count -= 1;
+                if *count == 0 {
+                    self.program.remove(&instruction);
+                }
+                return Some(instruction);
+            }
+
+            instruction = instruction.previous();
+
+            if instruction == beginning {
+                return None;
+            }
+        }
+    }
+}
+
+impl Run for ReorderRobot {
+    fn run(&mut self) {
+        while let Some(instruction) = self.max_distance() {
+            self.inner.execute(instruction);
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct RobotInner {
+    current_waypoint: Waypoint,
+    distance_traveled: usize,
+}
+
+impl RobotInner {
+    pub fn execute(&mut self, instruction: Instruction) {
+        loop {
+            self.current_waypoint = self.current_waypoint.next();
+            self.distance_traveled += 1;
+
+            if self.current_waypoint == instruction {
+                break;
+            }
+        }
+    }
+
+    pub const fn current_waypoint(&self) -> Waypoint {
+        self.current_waypoint
+    }
+
+    pub const fn distance_traveled(&self) -> usize {
         self.distance_traveled
     }
 }
 
-fn get_program<P>(path: P) -> VecDeque<Color>
+trait Run {
+    fn run(&mut self);
+}
+
+fn get_program<P>(path: P) -> VecDeque<Instruction>
 where
     P: AsRef<Path>,
 {
     let s = fs::read_to_string(path).unwrap();
-    Color::from_string(&s)
+    Instruction::from_string(&s)
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 enum Color {
     #[default]
     Red,
@@ -76,22 +171,34 @@ enum Color {
 }
 
 impl Color {
-    pub fn from_string(s: &str) -> VecDeque<Self> {
+    pub const ALL: [Color; 6] = [
+        Color::Red,
+        Color::Orange,
+        Color::Yellow,
+        Color::Green,
+        Color::Blue,
+        Color::Violet,
+    ];
+    pub const COUNT: usize = Self::ALL.len();
+
+    pub fn from_string(s: &str) -> VecDeque<Instruction> {
         s.trim()
             .chars()
             .map(|c| Self::try_from(c).expect(&format!("Invalid char: {}", c)))
             .collect()
     }
 
-    pub fn next(&self) -> Self {
-        match self {
-            &Color::Red => Color::Orange,
-            &Color::Orange => Color::Yellow,
-            &Color::Yellow => Color::Green,
-            &Color::Green => Color::Blue,
-            &Color::Blue => Color::Violet,
-            &Color::Violet => Color::Red,
-        }
+    pub const fn next(self) -> Self {
+        self.step(1)
+    }
+
+    pub const fn previous(self) -> Self {
+        self.step(-1)
+    }
+
+    const fn step(self, delta: isize) -> Self {
+        let n = Self::ALL.len() as isize;
+        Self::ALL[(self as isize + delta).rem_euclid(n) as usize]
     }
 }
 
@@ -126,7 +233,7 @@ impl TryFrom<char> for Color {
 
 #[cfg(test)]
 mod test {
-    use crate::{Color, Robot};
+    use crate::{Color, Robot, Run};
 
     #[test]
     fn instruction() {
