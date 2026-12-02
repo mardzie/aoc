@@ -15,11 +15,7 @@
 //!
 //! The robot now should reorder the programs instructions to travel the furthest distance.
 
-use std::{
-    collections::{HashMap, VecDeque},
-    fs,
-    path::Path,
-};
+use std::{collections::HashMap, fs, path::Path};
 
 type Waypoint = Color;
 type Instruction = Color;
@@ -35,17 +31,18 @@ fn main() {
     println!(
         "Reorder robot distance traveled: {}",
         reorder_robot.distance_traveled()
-    )
+    );
 }
 
+// Part 1
 #[derive(Debug)]
 struct Robot {
-    program: VecDeque<Instruction>,
+    program: Vec<Instruction>,
     inner: RobotInner,
 }
 
 impl Robot {
-    pub fn new(program: VecDeque<Instruction>) -> Self {
+    pub fn new(program: Vec<Instruction>) -> Self {
         Self {
             program,
             inner: RobotInner::default(),
@@ -55,16 +52,15 @@ impl Robot {
     pub const fn distance_traveled(&self) -> usize {
         self.inner.distance_traveled()
     }
-}
 
-impl Run for Robot {
-    fn run(&mut self) {
-        while let Some(instruction) = self.program.pop_front() {
-            self.inner.execute(instruction);
+    pub fn run(&mut self) {
+        for instruction in self.program.iter() {
+            self.inner.execute(*instruction);
         }
     }
 }
 
+// Part 2
 #[derive(Debug)]
 struct ReorderRobot {
     program: HashMap<Instruction, usize>,
@@ -72,7 +68,7 @@ struct ReorderRobot {
 }
 
 impl ReorderRobot {
-    pub fn new(program: VecDeque<Instruction>) -> Self {
+    pub fn new(program: Vec<Instruction>) -> Self {
         let mut hash_map = HashMap::with_capacity(Instruction::COUNT);
         for instruction in program.into_iter() {
             *hash_map.entry(instruction).or_insert(0) += 1;
@@ -88,13 +84,17 @@ impl ReorderRobot {
         self.inner.distance_traveled()
     }
 
-    fn max_distance(&mut self) -> Option<Instruction> {
+    pub fn run(&mut self) {
+        while let Some(instruction) = self.take_next() {
+            self.inner.execute(instruction);
+        }
+    }
+
+    fn take_next(&mut self) -> Option<Instruction> {
         let mut instruction = self.inner.current_waypoint();
         let beginning = self.inner.current_waypoint();
         loop {
-            if let Some(count) = self.program.get_mut(&instruction)
-                && *count > 0
-            {
+            if let Some(count) = self.program.get_mut(&instruction) {
                 *count -= 1;
                 if *count == 0 {
                     self.program.remove(&instruction);
@@ -107,14 +107,6 @@ impl ReorderRobot {
             if instruction == beginning {
                 return None;
             }
-        }
-    }
-}
-
-impl Run for ReorderRobot {
-    fn run(&mut self) {
-        while let Some(instruction) = self.max_distance() {
-            self.inner.execute(instruction);
         }
     }
 }
@@ -146,19 +138,15 @@ impl RobotInner {
     }
 }
 
-trait Run {
-    fn run(&mut self);
-}
-
-fn get_program<P>(path: P) -> VecDeque<Instruction>
+fn get_program<P>(path: P) -> Vec<Instruction>
 where
     P: AsRef<Path>,
 {
     let s = fs::read_to_string(path).unwrap();
-    Instruction::from_string(&s)
+    parse_program(&s)
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Color {
     #[default]
     Red,
@@ -180,13 +168,6 @@ impl Color {
     ];
     pub const COUNT: usize = Self::ALL.len();
 
-    pub fn from_string(s: &str) -> VecDeque<Instruction> {
-        s.trim()
-            .chars()
-            .map(|c| Self::try_from(c).expect(&format!("Invalid char: {}", c)))
-            .collect()
-    }
-
     pub const fn next(self) -> Self {
         self.step(1)
     }
@@ -195,8 +176,8 @@ impl Color {
         self.step(-1)
     }
 
-    const fn step(self, delta: isize) -> Self {
-        let n = Self::ALL.len() as isize;
+    pub const fn step(self, delta: isize) -> Self {
+        let n = Self::COUNT as isize;
         Self::ALL[(self as isize + delta).rem_euclid(n) as usize]
     }
 }
@@ -230,14 +211,21 @@ impl TryFrom<char> for Color {
     }
 }
 
+fn parse_program(s: &str) -> Vec<Instruction> {
+    s.trim()
+        .chars()
+        .map(|c| Instruction::try_from(c).unwrap_or_else(|e| panic!("Invalid char: {e}")))
+        .collect()
+}
+
 #[cfg(test)]
 mod test {
-    use crate::{Color, Robot, Run};
+    use super::*;
 
     #[test]
     fn instruction() {
         let string = "roygbv";
-        let instructions = Color::from_string(string);
+        let instructions = parse_program(string);
         for (c, instr) in string.chars().zip(instructions) {
             assert_eq!(c, instr.into())
         }
@@ -245,7 +233,7 @@ mod test {
 
     #[test]
     fn robot() {
-        let program = Color::from_string("obbvb"); // Example program from AoC
+        let program = parse_program("obbvb"); // Example program from AoC
         let mut robot = Robot::new(program);
         robot.run();
 
