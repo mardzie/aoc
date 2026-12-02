@@ -41,7 +41,8 @@ impl Robot {
         while !self.program.is_empty() {
             let instruction = self.program.pop_front().expect("Must be `Some`");
             loop {
-                self.next_waypoint();
+                self.current_waypoint = self.current_waypoint.next();
+                self.distance_traveled += 1;
 
                 if self.current_waypoint == instruction {
                     break;
@@ -52,11 +53,6 @@ impl Robot {
 
     pub fn distance_traveled(&self) -> usize {
         self.distance_traveled
-    }
-
-    fn next_waypoint(&mut self) {
-        self.current_waypoint = self.current_waypoint.next();
-        self.distance_traveled += 1;
     }
 }
 
